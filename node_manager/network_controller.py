@@ -25,7 +25,7 @@ def generate_submission_list_for_network_object_creation(missions, submission_si
         submission_list.append(missions[i:i + submission_size])
     return submission_list
 
-
+# lack of docker_client 
 def network_object_creation_submission(submission, send_pipe):
     for net_id, container_id1, container_id2 in submission:
         network_key = get_network_key(container_id1, container_id2)
@@ -42,7 +42,7 @@ def network_object_creation_submission_app(submission, send_pipe, docker_client)
     redis_conn = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, password=REDIS_PASSWORD, db=REDIS_DB)
     delay_satellite = int(redis_conn.get('delay_satellite'))
     bandwidth_satellite = str(int(redis_conn.get('bandwidth_satellite')))
-    loss_satellite = str(int(redis_conn.get('loss_satellite')))
+    loss_satellite = str(float(redis_conn.get('loss_satellite')))
     for net_id, container_id1, container_id2 in submission:
         network_key = get_network_key(container_id1, container_id2)
         networks[network_key] = Network(net_id,
@@ -67,7 +67,6 @@ def ground_network_object_creation(missions):
                                                 NETWORK_LOSS_GROUND)
         ground_index = ground_index + 1
 
-    # print(networks_ground)
 
 # hs add
 def ground_network_object_creation_app(missions, docker_client):
@@ -77,6 +76,7 @@ def ground_network_object_creation_app(missions, docker_client):
     loss_ground = str(float(redis_conn.get('loss_ground')))
     # ground_index = 0
     for net_id, container_id1, container_id2, ground_id in missions:
+        # print(f"container_id1={container_id1}, container_id2 = {container_id2}")
         networks_ground[ground_id] = Network(net_id,
                                                 container_id1,
                                                 container_id2,
@@ -85,19 +85,17 @@ def ground_network_object_creation_app(missions, docker_client):
                                                 loss_ground,
                                                 docker_client,
                                              True)
-        # ground_index = ground_index + 1
 
-    # print(networks_ground)
 def user_network_object_creation(missions, docker_client):
     for net_id, container_id1, container_id2, user_id in missions:
         networks_user[user_id] = Network(net_id,
-                                                container_id1,
-                                                container_id2,
-                                                0,
-                                                "50000",
-                                                "0",
-                                                docker_client,
-                                                False)
+                                            container_id1,
+                                            container_id2,
+                                            0,
+                                            "50000",
+                                            "0",
+                                            docker_client,
+                                            False)
 
 
 def create_network_object_with_multiple_process(missions, submission_size, docker_client):
@@ -107,7 +105,7 @@ def create_network_object_with_multiple_process(missions, submission_size, docke
     current_finished_submission_count = 0
     rcv_pipe, send_pipe = Pipe()
     submission_list = generate_submission_list_for_network_object_creation(missions, submission_size)
-    logger.info(f"create_network_object_submission_size: {submission_size}")
+    # logger.info(f"create_network_object_submission_size: {submission_size}")
     # hs modify
     if redis_conn.get('app_flag') == b'True':
         for single_submission in submission_list:
@@ -117,6 +115,7 @@ def create_network_object_with_multiple_process(missions, submission_size, docke
         for single_submission in submission_list:
             singleThread = Thread(target=network_object_creation_submission, args=(single_submission, send_pipe))
             singleThread.start()
+
     while True:
         rcv_string = rcv_pipe.recv()
         if rcv_string == "finished":
@@ -250,11 +249,15 @@ class Network:
         self.delay = time
         self.bandwidth = band_width
         self.loss = loss_percent
+        self.jitter = 0
         self.source_container = container_id1
         self.target_container = container_id2
         self.inner_eth_dict = temp_res[2]
         self.dirty = False
         self.is_ground = is_ground  #用于判断是否是GSL网络对象，如果是，则不更新OSPF cost
+        self.burst = 10 
+        # if self.is_ground:
+        #     self.bandwidth = str(int(int(self.bandwidth) * 0.5))  # 地面网络的带宽设置为卫星网络的一半
         # hs modify
         if len(self.veth_interface_list) != 2 and len(self.veth_interface_list) != 1:
             logger.warning(self.veth_interface_list)
@@ -285,20 +288,21 @@ class Network:
         if len(self.veth_interface_list) == 2:
             # bandwidth unit is kbytes/s integer
             command = "tc qdisc replace dev %s root handle 1:0 tbf rate %dkbit burst %dMbit limit %dkbit" % (
-                self.veth_interface_list[0], int(self.bandwidth) * 8, 40, int(self.bandwidth) * 8)
+                self.veth_interface_list[0], int(self.bandwidth) * 8, self.burst, int(self.bandwidth) * 8)
             exec_res = os.popen(command).read()
 
-            command = "tc qdisc add dev %s parent 1:0 handle 2:0 netem delay %dms loss %s" % (
-                self.veth_interface_list[0], self.delay, self.loss)
+            command = "tc qdisc add dev %s parent 1:0 handle 2:0 netem delay %dms %dms loss %s" % (
+                self.veth_interface_list[0], self.delay, self.jitter, self.loss)
+
             exec_res = os.popen(command).read()
 
             # bandwidth unit is kbytes/s integer
             command = "tc qdisc replace dev %s root handle 1:0 tbf rate %dkbit burst %dMbit limit %dkbit" % (
-                self.veth_interface_list[1], int(self.bandwidth) * 8, 40, int(self.bandwidth) * 8)
+                self.veth_interface_list[1], int(self.bandwidth) * 8, self.burst, int(self.bandwidth) * 8)
             exec_res = os.popen(command).read()
 
-            command = "tc qdisc add dev %s parent 1:0 handle 2:0 netem delay %dms loss %s" % (
-                self.veth_interface_list[1], self.delay, self.loss)
+            command = "tc qdisc add dev %s parent 1:0 handle 2:0 netem delay %dms %dms loss %s" % (
+                self.veth_interface_list[1], self.delay, self.jitter, self.loss)
             exec_res = os.popen(command).read()
 
     def update_info(self):
@@ -306,27 +310,27 @@ class Network:
             return
         self.dirty = False
         command = "tc qdisc replace dev %s root handle 1:0 tbf rate %dkbit burst %dMbit limit %dkbit" % (
-            self.veth_interface_list[0], int(self.bandwidth) * 8, 40, int(self.bandwidth) * 8)
+            self.veth_interface_list[0], int(self.bandwidth) * 8,  self.burst, int(self.bandwidth) * 8)
 
         exec_res = os.popen(command).read()
-        command = "tc qdisc replace dev %s parent 1:0 handle 2:0 netem delay %dms loss %s" % (
-            self.veth_interface_list[0], self.delay, self.loss)
+        command = "tc qdisc replace dev %s parent 1:0 handle 2:0 netem delay %dms %dms loss %s" % (
+            self.veth_interface_list[0], self.delay, self.jitter, self.loss)
 
         exec_res = os.popen(command).read()
         # bandwidth unit is kbytes/s integer
         command = "tc qdisc replace dev %s root handle 1:0 tbf rate %dkbit burst %dMbit limit %dkbit" % (
-            self.veth_interface_list[1], int(self.bandwidth) * 8, 40, int(self.bandwidth) * 8)
+            self.veth_interface_list[1], int(self.bandwidth) * 8, self.burst, int(self.bandwidth) * 8)
 
         exec_res = os.popen(command).read()
-        command = "tc qdisc replace dev %s parent 1:0 handle 2:0 netem delay %dms loss %s" % (
-            self.veth_interface_list[1], self.delay, self.loss)
+        command = "tc qdisc replace dev %s parent 1:0 handle 2:0 netem delay %dms %dms loss %s" % (
+            self.veth_interface_list[1], self.delay, self.jitter, self.loss)
 
         exec_res = os.popen(command).read()
 
     def update_delay_param(self, set_time: int):
         if set_time != self.delay:
             self.delay = set_time
-            self.dirty = True
+            self.dirty = True   
 
     # hs add
     # These functions are only used for experiments
@@ -349,6 +353,23 @@ class Network:
     #         self.veth_interface_list[1], self.delay, self.loss)
     #     exec_res = os.popen(command).read()
 
+    def update_all_param(self, band_width:str, delay: int, jitter: int, loss_percent: str):
+        is_update = False
+        if self.jitter != jitter and jitter:
+            self.jitter = jitter
+            is_update = True
+        if self.delay != delay and delay:
+            self.delay = delay
+            is_update = True
+        if self.bandwidth != band_width and band_width:
+            self.bandwidth = band_width
+            is_update = True
+        if self.loss != loss_percent and loss_percent:
+            self.loss = loss_percent
+            is_update = True
+        if is_update:
+            self.dirty = True
+            self.update_info()
 
     def update_bandwidth_param(self, band_width: str):
         if band_width != self.bandwidth:
@@ -363,6 +384,7 @@ class Network:
     def set_link_down(self, down_order_li: list):
         container_id_1 = self.source_container
         container_id_2 = self.target_container
+        
         # 获取容器的pid
         container_pid_dict = {}     # container_id -> container_pid
         command_get_container_pid_1 = "docker inspect --format=\'{{.State.Pid}}\' %s" % container_id_1
@@ -479,7 +501,6 @@ def generate_mission_for_update_network_delay(position_data: Dict[str, Dict[str,
             )
     return update_network_delay_missions
 
-
 def generate_submission_list_for_update_network_delay(missions: List[Tuple[str, int]],
                                                       submission_size: int):
     submission_list = []
@@ -537,12 +558,12 @@ def update_network_delay_with_multi_process(stop_process_state,
                     rcv_pipe.close()
                     break
         end_time = time.time()
-        logger.info(f"update satellite network delay in {end_time - start_time}s")
+        # logger.info(f"update satellite network delay in {end_time - start_time}s")
         update_count += 1
         if update_count == 1:
             break
         time.sleep(update_interval)
-    logger.success("update satellite network delay process finished")
+    # logger.success("update satellite network delay process finished")
 
 # hs add
 def update_network_delay_with_multi_process_app(networks_tmp,
@@ -587,12 +608,12 @@ def update_network_delay_with_multi_process_app(networks_tmp,
                     rcv_pipe.close()
                     break
         end_time = time.time()
-        logger.info(f"update satellite network delay in {end_time - start_time}s")
+        # logger.info(f"update satellite network delay in {end_time - start_time}s")
         update_count += 1
         if update_count == 1:
             break
         time.sleep(update_interval)
-    logger.success("update satellite network delay process finished")
+    # logger.success("update satellite network delay process finished")
 
 if __name__ == '__main__':
     print(generate_submission_list_for_network_object_creation([1, 2, 3, 4, 5], 1))

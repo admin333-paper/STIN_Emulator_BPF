@@ -12,9 +12,10 @@ ground_stations = []
 # hs add
 networks_ground = {}
 networks_user = {}
+ground_sat = {}
 users = []
 def reinit_global_var():
-    global satellites, networks, satellite_map, connect_order_map, interface_map, ground_stations,networks_ground,networks_user,users
+    global satellites, networks, satellite_map, connect_order_map, interface_map, ground_stations,networks_ground,networks_user,users, ground_sat
     satellites.clear()
     networks.clear()
     satellite_map.clear()
@@ -23,6 +24,7 @@ def reinit_global_var():
     ground_stations.clear()
     networks_ground.clear()
     networks_user.clear()
+    ground_sat.clear()
     users.clear()
 
 # lock

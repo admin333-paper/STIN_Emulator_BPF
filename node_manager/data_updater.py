@@ -9,7 +9,11 @@ class DataUpdater:
         self.addr = (host, port)
         self.eth_ip = eth_ip
         self.udp_cli_sock = socket(AF_INET, SOCK_DGRAM)
+        
+        self.udp_cli_sock.setsockopt(SOL_SOCKET, SO_REUSEADDR, 1)
+        
         self.udp_cli_sock.bind((eth_ip, 36000))
+
         self.udp_cli_sock.setsockopt(SOL_SOCKET, SO_BROADCAST, 1)
 
     def broadcast_info(self, json_data: str):
@@ -20,7 +24,7 @@ class DataUpdater:
             # another reason is that the port is already in use
             # how to judge the port is in use? use netstat -anp | grep 30000
             # if the port is in use
-            logger.info("sending broadcast info")
+            # logger.info("sending broadcast info")
             self.udp_cli_sock.sendto(json_data.encode(), self.addr)
         except Exception as e:
             logger.error(f"{self.addr, self.eth_ip}")

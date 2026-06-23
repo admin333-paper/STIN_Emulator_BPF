@@ -2,7 +2,7 @@ import logging
 import docker
 from const_var import *
 from subnet_allocator import SubnetAllocator, ip2str
-
+from loguru import logger
 
 class DockerClient:
 
@@ -17,6 +17,23 @@ class DockerClient:
 
     
     def create_satellite(self, node_id: str, port: str, satellite_num: int, successful_init) -> str:
+
+        # try:
+        #     existing_container = self.client.containers.get(node_id)
+        #     # print(f"发现已存在容器 {node_id}，状态: {existing_container.status}")
+        #     if existing_container.status == "running":
+        #         # print(f"停止容器: {node_id}")
+        #         existing_container.stop(timeout=10)
+        #     existing_container.remove()
+        #     print(f"容器 {node_id} 已删除")
+        # except docker.errors.NotFound:
+        #     # 容器不存在，直接创建
+        #     print(f"容器 {node_id} 不存在，直接创建")
+        # except docker.errors.APIError as e:
+        #     print(f"清理容器 {node_id} 时出错: {e}")
+        #     # 可以选择继续尝试创建，或者重新抛出异常
+        #     raise
+
         # add --cap-add=NET_ADMIN
         index = int(node_id.split('_')[1])
         if successful_init:
@@ -57,12 +74,31 @@ class DockerClient:
         return container_info.id
 
     def create_user_container(self, node_id_u: str):
-        container_info = self.client.containers.run(self.user_image_name, detach=True, environment=[
+        # container_info = self.client.containers.run(self.user_image_name, detach=True, environment=[
+        #         'NODE_ID=' + node_id_u,
+        #         'HOST_IP=' + self.host_ip,
+        #         "MONITOR_IP=" + "172.17.0.2",
+        #         "DISPLAY=unix:0.0",
+        #     ], cap_add=['NET_ADMIN'], name=node_id_u, volumes=[VOLUME_IPERF], privileged=True, command=["tail","-f","/dev/null"])
+        
+        container_info = self.client.containers.run(
+            self.user_image_name,
+            detach=True,
+            environment=[
                 'NODE_ID=' + node_id_u,
                 'HOST_IP=' + self.host_ip,
                 "MONITOR_IP=" + "172.17.0.2",
                 "DISPLAY=unix:0.0",
-            ], cap_add=['NET_ADMIN'], name=node_id_u, volumes=[VOLUME_IPERF], privileged=True, command=["tail","-f","/dev/null"])
+            ],
+            cap_add=['NET_ADMIN'],      # 可以保留，虽然 privileged 已包含
+            name=node_id_u,
+            volumes=[
+                VOLUME_IPERF,
+                '/sys/fs/bpf:/sys/fs/bpf'   # ← 关键：挂载宿主机 bpffs
+            ],
+            privileged=True,
+            command=["tail", "-f", "/dev/null"]
+        )
         return container_info.id
 
     def stop_satellite(self, container_id: str):
@@ -92,7 +128,8 @@ class DockerClient:
         return image.id
 
     def create_network_with_ipam_config(self, network_index, ipam_config):
-        net = self.client.networks.create("Network_" + str(network_index), driver='bridge', ipam=ipam_config)
+        network_name = "Network_" + str(network_index)
+        net = self.client.networks.create(network_name, driver='bridge', ipam=ipam_config)
         return net.id
 
     def create_network(self, network_id: str):
@@ -100,8 +137,12 @@ class DockerClient:
         for i in range(100):
             try:
                 subnet_ip = self.allocator.alloc_local_subnet(True, network_id)
+                # print(f"subnet_ip = {subnet_ip}; subnet_ip_reset={subnet_ip - subnet_ip % 8}")
+                subnet_ip = subnet_ip - subnet_ip % 8
                 subnet_ip_str = ip2str(subnet_ip)
                 gateway_str = ip2str(subnet_ip + 1)
+                # subnet_ip_str = ip2str(subnet_ip - 1)
+                # gateway_str = ip2str(subnet_ip)
                 print(f'network_id:{network_id}')
                 print(f'subnet_ip:{subnet_ip_str}')
                 print(f'gateway_str:{gateway_str}')

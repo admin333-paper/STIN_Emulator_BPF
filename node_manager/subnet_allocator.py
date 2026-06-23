@@ -71,6 +71,7 @@ class SubnetAllocator:
 
     # hs modified
     def alloc_local_subnet(self, is_gsl: bool, network_id: str) -> int:
+        # self.gene_conflict_range()
         if is_gsl:
             ip_type = network_id.split('_')[0]
             ip_index = int(network_id.split('_')[1])
@@ -126,6 +127,13 @@ def ip2str(ip_addr: int) -> str:
     ip_3 = (ip_addr & 0x000000ff)
     return "%d.%d.%d.%d" % (ip_0, ip_1, ip_2, ip_3)
 
+def str2ip(ip_addr: str) -> int:
+    ips = ip_addr.split('.')
+    ip_0 = eval(ips[0]) >> 24
+    ip_1 = eval(ips[1]) >> 16
+    ip_2 = eval(ips[2]) >> 8
+    ip_3 = eval(ips[3])
+    return ip_0 + ip_1 + ip_2 + ip_3
 
 if __name__ == "__main__":
     allocator = SubnetAllocator(29)

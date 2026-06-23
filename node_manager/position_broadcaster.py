@@ -98,6 +98,7 @@ def position_broadcaster_app(satellite_num, position_datas, updater, sending_int
     # ------------------------------------------------
     config_message = {"config": "set the source routing table"}
     config_str = json.dumps(config_message)
+    # print(f"updater_type={type(updater)}")
     updater.broadcast_info(config_str)
     # ------------------------------------------------
 
@@ -124,8 +125,17 @@ def position_broadcaster_app(satellite_num, position_datas, updater, sending_int
         multiple_processes = []
         # 创建管道
         rcv_pipe, send_pipe = Pipe()
-        current_datetime = base_datetime + timedelta(seconds=j*1)   #每次加1s
-        print(current_datetime)
+        # 是否重置current_time
+        reset_time = redis_conn.get('reset_current_time')
+        if reset_time and reset_time == b'True':
+            # 初始化current_time
+            j = redis_conn.get('init_current_time')
+            j = 0 if j is None else int(j)
+            redis_conn.set('reset_current_time', b'False')
+        # 记录current_time的偏移量
+        redis_conn.set('current_time_j', j)
+        current_datetime = base_datetime + timedelta(seconds=j)   #每次加1s
+
         j += 1
         for i in range(len(submission_list)):
             p = mp.Process(target=worker, args=(submission_list[i][0],
@@ -148,16 +158,8 @@ def position_broadcaster_app(satellite_num, position_datas, updater, sending_int
                 position_datas[node_id][LATITUDE_KEY] = res[index_base]
                 position_datas[node_id][LONGITUDE_KEY] = res[index_base + 1]
                 position_datas[node_id][HEIGHT_KEY] = res[index_base + 2]
-            t1 = time.time()
             update_network_delay(position_datas, topo, docker_client)
-            t2 = time.time()
-            print('network')
-            print(t2 - t1)
-            t3 = time.time()
             ground_connections = ground_select(satellites, position_datas, ground_stations,switch_cost)
-            t4 = time.time()
-            print('ground')
-            print(t4 - t3)
             broadcast_data = {
                 "position_datas": position_datas,
                 "ground_connections": ground_connections

@@ -1,0 +1,23 @@
+{
+    "cmake.sourceDirectory": "/home/u22/STIN_Emulator/container_base/satellite_node_docker/netlink_test_userspace",
+    "liveServer.settings.port": 5501,
+    "files.watcherExclude": {
+        "**/node_modules/**": true,
+        "**/dist/**": true,
+        "**/build/**": true,
+        "**/.git/**": true,
+        "**/container_base/**": true,
+        "**/configuration/**": true,
+        "**/sub_modules/**": true,
+        "**/ui/**": true,
+    },
+    "search.exclude": {
+        "**/node_modules": true,
+        "**/dist": true,
+        "**/build": true,
+        "**/container_base/**": true,
+        "**/configuration/**": true,
+        "**/sub_modules/**": true,
+        "**/ui/**": true,
+    }
+}

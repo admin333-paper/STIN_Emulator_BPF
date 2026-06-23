@@ -72,6 +72,12 @@ interface eth10
     ip ospf hello-interval 1
     ip ospf dead-interval 3
     ip ospf cost 600
+interface eth_cont
+    ip ospf network point-to-point
+    ip ospf area 0.0.0.0
+    ip ospf hello-interval 1
+    ip ospf dead-interval 3
+    ip ospf cost 600
 router ospf
     redistribute connected
 !

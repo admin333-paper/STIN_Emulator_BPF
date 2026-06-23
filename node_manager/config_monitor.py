@@ -56,7 +56,7 @@ def set_monitor(raw_payload: list, ground_payload: dict, stop_process_state, int
 
 # hs add
 def set_monitor_app(raw_payload: list, ground_payload: dict, interval: int):
-    redis_conn = redis.Redis(host='10.134.180.138', port=6379, password='admin', db=0)
+    redis_conn = redis.Redis(host='172.17.0.1', port=6379, password='', db=0)
     while True:
         try:
             if redis_conn.get('stop_process_state') == b'True':

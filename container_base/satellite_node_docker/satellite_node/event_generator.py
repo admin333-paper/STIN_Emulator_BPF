@@ -106,7 +106,7 @@ if __name__ == '__main__':
     process_seed_list = []
 
     interface_interval = []
-    for i in range(1,5):
+    for i in range(1,4):
         single_interface_interval = []
         file_addr = './interface_failure_interval/' + container_name + '/eth%s.txt' %str(i)
         with open(file_addr,'r') as f:
@@ -115,14 +115,14 @@ if __name__ == '__main__':
                 single_interface_interval.append(float(line))
             interface_interval.append(single_interface_interval)
 
-    for i in range(1, 5):
+    for i in range(1, 4):
         process_seed_list.append(random.randint(1, 0x3f3f3f3f))
 
     interface_name_list = []
     if can_shut_eth1_down:
-        interface_name_list = ['eth%d' % i for i in range(1, 5)]
+        interface_name_list = ['eth%d' % i for i in range(1, 4)]
     else:
-        interface_name_list = ['eth%d' % i for i in range(2, 5)]
+        interface_name_list = ['eth%d' % i for i in range(2, 4)]
 
     for i in range(len(interface_name_list)):
         process = multiprocessing.Process(target=generate_event_for_interface,

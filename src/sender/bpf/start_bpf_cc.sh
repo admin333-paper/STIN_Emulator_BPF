@@ -1,0 +1,1 @@
+sudo bpftool struct_ops register noop.bpf.o

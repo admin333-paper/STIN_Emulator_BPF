@@ -219,8 +219,14 @@ def generate_mission_for_network(link_connections, satellites_tmp, docker_client
             # using the allocator to allocate the network
             # hs modified
             subnet_ip = docker_client.allocator.alloc_local_subnet(False, "satellite")
+            # origin code
+            subnet_ip = subnet_ip - subnet_ip % 8
             subnet_ip_str = ip2str(subnet_ip)
             gateway_str = ip2str(subnet_ip + 1)
+            
+            # subnet_ip_str = ip2str(subnet_ip - 1)
+            # gateway_str = ip2str(subnet_ip)
+            logger.info("subnet_ip={%s}, gateway={%s}"%(subnet_ip_str, gateway_str))
             ipam_pool = docker.types.IPAMPool(subnet='%s/29' % subnet_ip_str, gateway=gateway_str)
             ipam_config = docker.types.IPAMConfig(pool_configs=[ipam_pool])
             # start node id
@@ -308,7 +314,9 @@ def multiple_process_generate_networks(link_connections, satellites_tmp, docker_
     network_object_mission = []
     # process list
     process_list = []
+
     # traverse the submission_list
+    # submission inlcudes node pair and ip 
     for submission in submission_list:
         # print(submission)
         # process = Process(target=create_network_submission, args=(submission, docker_client, send_pipe))

@@ -38,7 +38,10 @@ def generate_tle(orbit_num: int, orbit_satellite_num: int, latitude, longitude, 
     topo = {}
     freq = 1 / period  # if the period is 1, the freq is 1Hz, if the period is 0.5, the freq is 2Hz
     line_1 = "1 00000U 23666A   %02d%012.8f  .00000000  00000-0 00000000 0 0000"
+    # 86.4是与赤道平面的夹角（除赤道轨道外，其它类型的轨道均有多个轨道平面，通过轨道与赤道的交点来确定轨道）， 6 个轨道的升交点赤经依次相差 180°/6 = 30°
     line_2 = "2 00000  86.4000 %08.4f 0000011   0.0000 %8.4f %11.8f00000"
+    # 倾斜轨道
+    # line_2 = "2 00000  60.0000 %08.4f 0000011   0.0000 %8.4f %11.8f00000"
     with open('./base_datetime.txt', 'r') as f:
         datetime_str = f.readline()
     datetime_format = '%Y-%m-%d %H:%M:%S.%f'

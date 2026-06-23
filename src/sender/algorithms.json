@@ -1,0 +1,4 @@
+{
+    "traditional_cc": ["freeze", "reno", "cubic", "vegas", "bbr", "cdg", "hybla", "highspeed", "illinois", "westwood", "yeah", "htcp", "bic", "veno", "leocc", "bbr2", "bbr_new", "freeze20"],
+    "rl_cc": ["rlcc", "sage", "deepcc", "pcc", "noop"]
+}

@@ -1,3 +1,8 @@
+import subprocess
+# 重启redis服务，清除之前的redis数据，避免对新的实验造成影响
+# cmd = 'sudo systemctl restart redis-server'
+# subprocess.run(cmd, capture_output=True, text=True, check=True)
+
 from flask import Flask, jsonify
 from flask_cors import CORS
 from global_var import reinit_global_var
@@ -10,7 +15,7 @@ from config_monitor import init_monitor, connect_monitor, set_monitor_app
 from flask import request
 from tle_generator import generate_tle
 from constellation_creator import constellation_creator
-from ground_station import create_station_from_json_app
+from ground_station import create_station_from_json_app, flap_direct_satellite_interfaces_by_container
 from multiprocessing import Process
 from const_var import *
 from network_controller import update_network_delay_with_multi_process_app
@@ -18,14 +23,15 @@ from global_var import networks, connect_order_map, satellite_map, networks_grou
 from position_broadcaster import position_broadcaster_app
 from loguru import logger
 import time
-from draw_picture import draw
+from network_controller import get_network_key
+# from draw_picture import draw
 import numpy as np
 import pickle
 from user import create_user_node
 from threading import Thread
-from network_controller import get_network_key
+from network_controller import get_vethes_of_bridge
 import os
-
+from create_network_in_host import HostContainerNetwork
 
 app = Flask(__name__)
 #解决跨域
@@ -53,11 +59,19 @@ monitor_image_name = config.MonitorImageName
 docker_client = DockerClient(image_name, host_ip, ground_image_name, user_image_name)
 # ------------------------------------------------------------------
 
+# 主机与容器的连接网络对象
+host_container_network = HostContainerNetwork()
+
+# 记录网络初始化时的信息
+network_info = None
 
 @app.post('/api/intial/constellation')
 def create_constellation():
+    global network_info
     redis_conn.set('stop_process_state', 'False')
-
+    # 默认是会生成图片的
+    redis_conn.set('draw_figure', 'True')
+    network_info = request.get_json()
     # 从请求中获取数据
     # --------------------------------------------------------------------------
     orbit_num = request.get_json()['orbit_num']
@@ -83,11 +97,14 @@ def create_constellation():
     redis_conn.set('delay_ground',delay_ground)
     redis_conn.set('bandwidth_ground',(bandwidth_ground * 125))
     redis_conn.set('loss_ground',loss_ground)
+    redis_conn.set('bw_current_max', min(bandwidth_ground, bandwidth_satellite)) 
     # --------------------------------------------------------------
 
     # 将链路故障率写入卫星容器挂载的文件
     # ---------------------------------------------------------------
     with open('./link/link_failure_rate.txt','w') as f:
+        f.write(str(link_failure_rate))
+    with open(LINK_FAILURE_RATE_ADDR,'w') as f:
         f.write(str(link_failure_rate))
     # ---------------------------------------------------------------
 
@@ -145,14 +162,22 @@ def create_constellation():
                                                                              docker_client))
     update_position_process.start()
     # ----------------------------------------------------------
-
+    
+    # 启动算法
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    script_path = os.path.join(script_dir, 'mod_ko/start_cc.sh')
+    cmd_load_cc = f'sudo bash {script_path}'
+    os.system(cmd_load_cc)
     return jsonify({
         'code': 200,
         'message': 'create constellation success!'
     })
 
+
+
 @app.post('/api/stop_and_kill_constellation')
 def stop_and_kill_constellation():
+
     redis_conn.set('stop_process_state','True')
     logger.warning("start to stop and kill the process!")
     # time.sleep(20)
@@ -160,6 +185,7 @@ def stop_and_kill_constellation():
     start_time = time.time()
     os.system("bash stop_and_kill_constellation.sh")
     end_time = time.time()
+    host_container_network.delete()  # 删除宿主机与容器的连接网络，避免对后续实验造成影响
     logger.info(f"constellation destroy time cost: {end_time - start_time} s")
 
     return jsonify({
@@ -171,7 +197,6 @@ def stop_and_kill_constellation():
 def socket_stop():
 
     redis_conn.set('stop_trans_flag', 'True')
-
     return jsonify({
         'code': 200,
         'message': 'success!'
@@ -186,6 +211,143 @@ def socket_stop_sat():
         'code': 200,
         'message': 'success!'
     })
+
+# 测试接口
+@app.post('/api/transmission_performance')
+def transmission_performance():
+    message = request.get_json()
+    time.sleep(50)
+    if message == {}:
+        return jsonify({
+            'code': 400,
+            'message': '请求体不能为空'
+        })
+    else:
+        print(message)
+        return jsonify({
+            'code': 200,
+            'message': 'success'
+        })
+
+from get_container_veth import *
+import sys
+current_path = os.path.dirname(os.path.abspath(__file__))
+parent_path = os.path.dirname(current_path)
+sys.path.append(parent_path)
+from src.sender.replayer import create_tcp_link, Replayer, draw_figure
+import json
+from datetime import datetime
+# 一对多通信
+@app.post('/api/start_probe_performance')
+def start_probe_performance():
+    global network_info
+    redis_conn.set('stop_trans_flag', 'False')
+    message = request.get_json()
+    ctl = create_tcp_link()
+    player = Replayer()
+    # 发送方容器或者本地
+    sender = message['sender']
+    receivers = message['receiver']
+    streaming_type = message['streaming_type']
+    algo = message['algo']
+    link_failure = message['link_failure']
+    link_failure_node = message['link_failure_node']    
+    # 首先转发到该地面站
+    ground = f"ground_{message['ground']}"
+    is_replay = message['replay']
+    port = message['port']
+    env = message['env']
+
+    dev, dev_list = None, None
+    for _ in range(10):
+        dev_list = get_vethes_of_bridge(ground)
+        if dev_list:
+            break
+        time.sleep(1)
+    if not dev_list:
+        print(f"未找到地面站 {ground} 对应的宿主机接口")
+        return jsonify({
+            'code': 500,
+            'message': f"未找到地面站 {ground} 对应的宿主机接口"
+        })
+    dev = [dev_list[0], dev_list[1]]
+    now = datetime.now().strftime("%D-%H:%M")
+    if env == "":
+        env = f"{now}_{network_info['orbit_num']}_{network_info['sat_num_per_orbit']}_dg{network_info['delay_ground']}_ds{network_info['delay_satellite']}_bwg{network_info['bandwidth_ground']}_bwsat{network_info['bandwidth_satellite']}_lg{network_info['loss_ground']}_ls{network_info['loss_satellite']}"
+    else:
+        env = f"{now}_{network_info['orbit_num']}_{network_info['sat_num_per_orbit']}_dg{network_info['delay_ground']}_ds{network_info['delay_satellite']}_bwg{network_info['bandwidth_ground']}_bwsat{network_info['bandwidth_satellite']}_lg{network_info['loss_ground']}_ls{network_info['loss_satellite']}_{env}"
+    env = env.replace("/", ".")
+    try:
+        with open(message['trace_path'], 'r') as f:
+            message['trace'] = json.loads(f.read())
+    except:
+        print(f"trace_path: {message['trace_path']}不存在")
+    # 设置参数
+    ctl.algo = algo
+    ctl.streaming_type = streaming_type
+    ctl.port = port
+    ctl.env = env
+    if sender == '':
+        # 删除本地到目标容器的直接路由，并将路由指向地面站（目前只考虑点对点发送，即所有流都来自一个地面站）
+        # 星链，将发送方的数据路由到与接收方不同的地面站；internet，将发送方的数据，路由到与接收方相同的地面站，将地面站当初一个网络节点
+        cmd = f"sudo bash -c 'echo {algo} > /proc/sys/net/ipv4/tcp_congestion_control'"
+        target_ip = None
+        host_container_network.create_network(ground)
+        for i, rec in enumerate(receivers):
+            target_ip, _ =  ctl.set_route_to_ground(host_container_network.get_container_ip(), f"user_{rec}")
+        if not target_ip:
+            return jsonify({'code': 500})
+        dev = host_container_network.get_eth_interfaces()
+        sender_ip = host_container_network.get_host_ip()
+    else:
+        cmd = f"docker exec user_{sender} ip -4 -o addr show eth1 2>/dev/null | awk \'{{print $4}}\'"
+        sender_ip, _ = os.popen(cmd).read().split('/')
+        cmd = f"docker exec -u root user_{sender} sysctl -w net.ipv4.tcp_congestion_control={algo}"
+    os.popen(cmd)
+    title = ''
+    if is_replay == 'True':
+        player.init_params(message['trace'])
+        title = str(message['trace'])
+    else:
+        player.durations = message['trace']['duration']
+        dev = None
+    dev_handler = threading.Thread(target=player.set_network, args=(dev, ))
+    # dev_handler = threading.Thread(target=player.set_ground_network, args=(network_obj, ))
+    dev_handler.start()
+    time.sleep(8)
+    for rec in receivers:
+        ctl.init_receiver(f"user_{rec}", sender_ip)
+    keys = []
+    labels = []
+    for i, rec in enumerate(receivers):
+        keys.append(f"{algo}_{i}_{env}")
+        labels.append(f"{algo.upper()}")
+    
+    if link_failure == 'True':
+        link_failure_node = link_failure_node if link_failure_node != "" else None
+        flap_direct_satellite_interfaces_by_container(f"ground_{receivers[0]}", ground, f"user_{receivers[0]}", link_failure_node)
+
+    if sender == '':
+        ctl.init_local_sender(receivers)
+    else:
+        ctl.init_remote_sender(f'user_{sender}', receivers)
+        
+    if redis_conn.get('draw_figure') == b'True':
+        print(keys, labels)
+        df = threading.Thread(target=draw_figure, args=(keys, labels, title))
+        df.start()
+
+    while redis_conn.get('stop_trans_flag') == b'False':
+        end_time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+        time.sleep(5)
+
+    end_time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+        
+    return jsonify({
+        'code': 200,
+        'keys': keys
+    })
+        
 
 
 @app.post('/api/set_link_down')
@@ -211,7 +373,6 @@ def set_link_down():
         'code': 200,
         'message': down_time_str
     })
-
 
 @app.post('/api/set_link_up')
 def set_link_up():
@@ -359,16 +520,34 @@ def down_and_up_2():
 
 @app.post('/api/set_interface_up')
 def set_interface_up():
-    container_name = "node_64"
+    container_name = "node_14"
     cmd_eth2 = "ifconfig eth2 up"
     cmd_eth3 = "ifconfig eth3 up"
     docker_client.client.containers.get(container_name).exec_run(cmd_eth2)
     docker_client.client.containers.get(container_name).exec_run(cmd_eth3)
-
+    
     return jsonify({
         "code": 200,
         "message": "success"
     })
+
+# @app.post('/api/set_interface_down_up')
+# def set_interface_up():
+#     container_name = request.get_json()['node']
+#     ts = request.get_json()['time']
+#     cmd_eth2 = "ifconfig eth2 down"
+#     cmd_eth3 = "ifconfig eth3 down"
+#     docker_client.client.containers.get(container_name).exec_run(cmd_eth2)
+#     docker_client.client.containers.get(container_name).exec_run(cmd_eth3)
+#     time.sleep(ts)
+#     cmd_eth2 = "ifconfig eth2 up"
+#     cmd_eth3 = "ifconfig eth3 up"
+#     docker_client.client.containers.get(container_name).exec_run(cmd_eth2)
+#     docker_client.client.containers.get(container_name).exec_run(cmd_eth3)
+#     return jsonify({
+#         "code": 200,
+#         "message": "success"
+#     })
 
 @app.post('/api/start_tcpdump')
 def start_tcpdump():
@@ -435,6 +614,8 @@ def config_ospf():
         'code': 200,
         'message': 'success'
     })
+
+
 @app.post('/api/start_trans_sat')
 def start_trans_sat():
     sender_idx = "node_53"
@@ -461,6 +642,7 @@ def start_trans_sat():
         "code": 200,
         "message": "success"
     })
+
 @app.post('/api/start_multitrans')
 def start_multitrans():
     sender_index_0 = 'user_0'
@@ -895,6 +1077,6 @@ def get_FCT():
 if __name__ == "__main__":
     app.run(
         host='0.0.0.0',
-        port=5000,
+        port=5001,
         debug=False
     )

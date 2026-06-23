@@ -27,7 +27,9 @@ VOLUME_SK = '/home/huangshuo/Desktop/sat_net/distributed-emulator/node-manager/l
 
 # hs add
 VOLUME_IPERF = "/home/huangshuo/Desktop/sat_net/distributed-emulator/socket:/tmp"
-        
+
+LINK_FAILURE_RATE_ADDR = "/home/huangshuo/Desktop/sat_net/distributed-emulator/node-manager/link/link_failure_rate.txt"
+
 # LIGHT_SPEED
 LIGHT_SPEED = 300000
 
@@ -52,9 +54,15 @@ SUBMISSION_SIZE_FOR_CONTAINER_CREATION = 3
 SUBMISSION_SIZE_FOR_DELETE_CONTAINER = 3
 SUBMISSION_SIZE_FOR_DELETE_NETWORK = 4
 SUBMISSION_SIZE_FOR_UPDATE_NETWORK_DELAY = 1
+SWITCH_COST = 0
 
 # hs add
-REDIS_HOST = '10.134.180.138'
-REDIS_PASSWORD = 'admin'
+# REDIS_HOST = '10.134.180.138'
+# REDIS_PASSWORD = 'admin'
+# REDIS_PORT = 6379
+# REDIS_DB = 0
+
+REDIS_HOST = '172.17.0.1'
+REDIS_PASSWORD = ''
 REDIS_PORT = 6379
 REDIS_DB = 0

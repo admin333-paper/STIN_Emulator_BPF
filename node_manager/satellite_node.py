@@ -20,11 +20,11 @@ def worker(range_start: int, range_end: int, res, send_pipe, current_datetime):
     now = current_datetime
     for i in range(range_start, range_end + 1):
         index_base = 3 * i
+        if index_base >= len(res):
+            break
         # logger.info("%d %d %d %d"%(len(res),index_base,len(satellites),i))
         res[index_base], res[index_base + 1], res[index_base + 2] = satellites[i].get_next_position(now)
-        # print(res[index_base])
-        # print(res[index_base + 1])
-        # print(res[index_base + 2])
+        # print("position",res[index_base], res[index_base + 1], res[index_base + 2])
     send_pipe.send(calculated_satellites_num)
 
 
